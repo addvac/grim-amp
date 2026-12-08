@@ -2,6 +2,8 @@
 // without a DAW. Usage: GrimAmpSnapshot <output-folder>  (needs a display, e.g. xvfb-run)
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Core/Ids.h"
+#include "Modulation/ModSources.h"
 
 int main (int argc, char** argv)
 {
@@ -16,7 +18,11 @@ int main (int argc, char** argv)
     state.addModule ("wavetable");
     state.addModule ("granular");
     state.addModule ("noise");
-    for (auto* fx : { "distortion", "filter", "comb", "formant", "eq", "ott", "compressor", "delay", "reverb", "convolver", "utility", "multiband" })
+    const auto filterId = state.addFxModule ("filter");
+    const auto lfoId = state.getRoot().getChildWithName (grim::ids::MODULATORS).getChild (0)[grim::ids::id].toString();
+    state.addRoute (grim::ModAddress::forModule (lfoId), grim::ModAddress::target (filterId, "cutoff"), 0.3f, false);
+    state.addRoute (grim::ModAddress::forModule (lfoId), grim::ModAddress::target (filterId, "resonance"), 0.2f, true);
+    for (auto* fx : { "distortion", "comb", "formant", "eq", "ott", "compressor", "delay", "reverb", "convolver", "utility", "multiband" })
         state.addFxModule (fx);
     state.rebuildNow();
 

@@ -121,14 +121,25 @@ void WinampLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w
     arc (juce::jmin (zeroAngle, angle), juce::jmax (zeroAngle, angle), ringRadius, 3.0f,
          slider.isEnabled() ? Skin::green : Skin::steelMid);
 
-    // Modulation arc (cyan) from the base value to the live modulated value.
-    const auto modVar = slider.getProperties()["modValue"];
-    if (! modVar.isVoid())
+    // Modulation: the range the route can reach (dim cyan, outer ring) and where it is now (bright).
+    const auto depthVar = slider.getProperties()["modDepth"];
+    if (! depthVar.isVoid())
     {
-        const auto modPos = juce::jlimit (0.0f, 1.0f, (float) modVar);
-        const auto modAngle = startAngle + modPos * (endAngle - startAngle);
-        if (std::abs (modAngle - angle) > 0.01f)
-            arc (juce::jmin (modAngle, angle), juce::jmax (modAngle, angle), ringRadius + 3.0f, 2.0f, Skin::cyan);
+        const auto depth = (float) depthVar;
+        const auto bipolarRoute = (bool) slider.getProperties()["modBipolar"];
+        const auto lo = juce::jlimit (0.0f, 1.0f, bipolarRoute ? pos - std::abs (depth) : juce::jmin (pos, pos + depth));
+        const auto hi = juce::jlimit (0.0f, 1.0f, bipolarRoute ? pos + std::abs (depth) : juce::jmax (pos, pos + depth));
+        const auto toAngle = [&] (float p) { return startAngle + p * (endAngle - startAngle); };
+        if (hi - lo > 0.002f)
+            arc (toAngle (lo), toAngle (hi), ringRadius + 3.0f, 2.0f, Skin::cyan.withAlpha (0.4f));
+
+        const auto modVar = slider.getProperties()["modValue"];
+        if (! modVar.isVoid())
+        {
+            const auto modAngle = toAngle (juce::jlimit (0.0f, 1.0f, (float) modVar));
+            if (std::abs (modAngle - angle) > 0.01f)
+                arc (juce::jmin (modAngle, angle), juce::jmax (modAngle, angle), ringRadius + 3.0f, 2.0f, Skin::cyan);
+        }
     }
 
     // Knob cap: embossed steel with an indicator notch.

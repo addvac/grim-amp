@@ -49,10 +49,35 @@ public:
     void itemDropped (const SourceDetails&) override;
 
 private:
+    /** Invisible except for a small cyan handle at the end of the modulation range:
+        drag it to set the depth of the knob's newest route, right-click for options.
+        Clicks anywhere else fall through to the knob. */
+    class DepthHandle final : public juce::Component, public juce::SettableTooltipClient
+    {
+    public:
+        explicit DepthHandle (ParamKnob& owner);
+        bool hitTest (int x, int y) override;
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        juce::Point<float> handlePoint() const;
+    private:
+        ParamKnob& knob;
+        float startDepth = 0.0f;
+        bool dragging = false;
+    };
+
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
+    void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override        { updateModulation(); }
+    void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override { updateModulation(); }
+    juce::ValueTree findRoute() const;   // newest enabled route targeting this parameter
+    void updateModulation();
 
     UiContext& ctx;
-    juce::ValueTree module, param;
+    juce::ValueTree module, param, routes;
+    std::unique_ptr<DepthHandle> depthHandle;
+    juce::String targetAddress;
     const ParamSpec& spec;
     juce::String typeId;
     int index;

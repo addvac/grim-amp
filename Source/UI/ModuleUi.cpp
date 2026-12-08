@@ -110,25 +110,166 @@ ParamKnob::ParamKnob (UiContext& context, juce::ValueTree moduleNode, const Modu
         slider->getValueObject().referTo (param.getPropertyAsValue (ids::value, undo));
         slider->onDragStart = [undo] { undo->beginNewTransaction(); };
         addAndMakeVisible (*slider);
+
+        if (spec.modulatable)
+        {
+            targetAddress = ModAddress::target (module[ids::id].toString(), spec.id);
+            routes = ctx.state.getRoot().getChildWithName (ids::MOD_ROUTES);
+            routes.addListener (this);
+            depthHandle = std::make_unique<DepthHandle> (*this);
+            addAndMakeVisible (*depthHandle);
+            updateModulation();
+        }
     }
 
     setTooltip (juce::String (spec.name) + (spec.modulatable ? "  (drop a mod source here)" : ""));
 }
 
+juce::ValueTree ParamKnob::findRoute() const
+{
+    for (int i = routes.getNumChildren(); --i >= 0;)
+    {
+        const auto route = routes.getChild (i);
+        if (route[ids::target].toString() == targetAddress && (! route.hasProperty (ids::enabled) || (bool) route[ids::enabled]))
+            return route;
+    }
+    return {};
+}
+
+void ParamKnob::updateModulation()
+{
+    if (slider == nullptr)
+        return;
+
+    auto& props = slider->getProperties();
+    if (const auto route = findRoute(); route.isValid())
+    {
+        props.set ("modDepth", (float) route[ids::depth]);
+        props.set ("modBipolar", (bool) route[ids::bipolar]);
+    }
+    else
+    {
+        props.remove ("modDepth");
+        props.remove ("modBipolar");
+        props.remove ("modValue");
+    }
+    slider->repaint();
+    if (depthHandle != nullptr)
+        depthHandle->repaint();
+}
+
+// ---- depth handle -----------------------------------------------------------------
+ParamKnob::DepthHandle::DepthHandle (ParamKnob& owner) : knob (owner)
+{
+    setTooltip ("Modulation depth: drag up/down (shift = fine). Right-click: bipolar, remove.");
+    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+}
+
+juce::Point<float> ParamKnob::DepthHandle::handlePoint() const
+{
+    // Same geometry as WinampLookAndFeel::drawRotarySlider (outer cyan ring).
+    auto& s = *knob.slider;
+    const auto bounds = getLocalBounds().toFloat().reduced (2.0f);
+    const auto radius = juce::jmin (bounds.getWidth(), bounds.getHeight()) * 0.5f + 1.0f;
+    const auto rotary = s.getRotaryParameters();
+    const auto depth = (float) s.getProperties()["modDepth"];
+    const auto base = (float) s.valueToProportionOfLength (s.getValue());
+    const auto end = juce::jlimit (0.0f, 1.0f, base + std::abs (depth) * ((bool) s.getProperties()["modBipolar"] || depth >= 0.0f ? 1.0f : -1.0f));
+    const auto angle = rotary.startAngleRadians + end * (rotary.endAngleRadians - rotary.startAngleRadians);
+    return bounds.getCentre().getPointOnCircumference (radius, angle);
+}
+
+bool ParamKnob::DepthHandle::hitTest (int x, int y)
+{
+    if (knob.slider == nullptr || ! knob.slider->getProperties().contains ("modDepth"))
+        return false;
+    return handlePoint().getDistanceFrom ({ (float) x, (float) y }) < 7.0f;
+}
+
+void ParamKnob::DepthHandle::paint (juce::Graphics& g)
+{
+    if (knob.slider == nullptr || ! knob.slider->getProperties().contains ("modDepth"))
+        return;
+    const auto p = handlePoint();
+    juce::Path diamond;
+    diamond.addRectangle (-3.0f, -3.0f, 6.0f, 6.0f);
+    diamond.applyTransform (juce::AffineTransform::rotation (juce::MathConstants<float>::pi * 0.25f).translated (p));
+    g.setColour (dragging || isMouseOver() ? juce::Colours::white : Skin::cyan);
+    g.fillPath (diamond);
+    g.setColour (Skin::bevelShadow);
+    g.strokePath (diamond, juce::PathStrokeType (1.0f));
+}
+
+void ParamKnob::DepthHandle::mouseDown (const juce::MouseEvent& e)
+{
+    auto route = knob.findRoute();
+    if (! route.isValid())
+        return;
+
+    auto* undo = &knob.ctx.state.getUndoManager();
+    if (e.mods.isPopupMenu())
+    {
+        juce::PopupMenu menu;
+        menu.addItem (1, "BIPOLAR", true, (bool) route[ids::bipolar]);
+        menu.addItem (2, "INVERT DEPTH");
+        menu.addSeparator();
+        menu.addItem (3, "REMOVE MODULATION");
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [route, undo, safe = juce::Component::SafePointer<DepthHandle> (this)] (int result) mutable
+        {
+            if (safe == nullptr || ! route.isValid()) return;
+            undo->beginNewTransaction ("Modulation");
+            if (result == 1) route.setProperty (ids::bipolar, ! (bool) route[ids::bipolar], undo);
+            if (result == 2) route.setProperty (ids::depth, -(float) route[ids::depth], undo);
+            if (result == 3) route.getParent().removeChild (route, undo);
+        });
+        return;
+    }
+
+    undo->beginNewTransaction ("Modulation depth");
+    startDepth = (float) route[ids::depth];
+    dragging = true;
+    repaint();
+}
+
+void ParamKnob::DepthHandle::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! dragging || e.mods.isPopupMenu())
+        return;
+    auto route = knob.findRoute();
+    if (! route.isValid())
+        return;
+    const auto depth = juce::jlimit (-1.0f, 1.0f, startDepth - (float) e.getDistanceFromDragStartY() / (e.mods.isShiftDown() ? 800.0f : 150.0f));
+    route.setProperty (ids::depth, depth, &knob.ctx.state.getUndoManager());
+}
+
+void ParamKnob::DepthHandle::mouseUp (const juce::MouseEvent&)
+{
+    dragging = false;
+    repaint();
+}
+
 ParamKnob::~ParamKnob()
 {
+    routes.removeListener (this);
     param.removeListener (this);
 }
 
 void ParamKnob::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property)
 {
+    if (tree.hasType (ids::ROUTE))
+    {
+        updateModulation();
+        return;
+    }
+
     if (combo != nullptr && tree == param && property == ids::value)
         combo->setSelectedItemIndex (juce::roundToInt ((float) param[ids::value]), juce::dontSendNotification);
 }
 
 void ParamKnob::setModulationDisplay (float normalised)
 {
-    if (slider == nullptr || ! spec.modulatable)
+    // Only parameters with a route have a live value; the others keep stale display values.
+    if (slider == nullptr || ! spec.modulatable || ! slider->getProperties().contains ("modDepth"))
         return;
 
     const auto previous = slider->getProperties()["modValue"];
@@ -147,6 +288,8 @@ void ParamKnob::resized()
 
     if (slider != nullptr)
         slider->setBounds (r.reduced (4, 0));
+    if (depthHandle != nullptr && slider != nullptr)
+        depthHandle->setBounds (slider->getBounds());
     else if (combo != nullptr)
         combo->setBounds (r.withSizeKeepingCentre (r.getWidth() - 4, 20));
 }
@@ -185,7 +328,7 @@ void ParamKnob::itemDropped (const SourceDetails& details)
     repaint();
     const auto source = details.description.toString().fromFirstOccurrenceOf ("modsrc:", false, false);
     ctx.state.getUndoManager().beginNewTransaction ("Add modulation");
-    ctx.state.addRoute (source, ModAddress::target (module[ids::id].toString(), spec.id), 0.5f, false);
+    ctx.state.addRoute (source, ModAddress::target (module[ids::id].toString(), spec.id), 0.25f, false);
 }
 
 // =============================================================================
