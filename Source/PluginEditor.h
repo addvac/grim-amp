@@ -35,6 +35,8 @@ public:
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
+    void dragOperationStarted (const juce::DragAndDropTarget::SourceDetails&) override { repaint(); }
+    void dragOperationEnded (const juce::DragAndDropTarget::SourceDetails&) override   { repaint(); }
     void timerCallback() override;
     void rebuildRacks();
     void showPage (int newPage);

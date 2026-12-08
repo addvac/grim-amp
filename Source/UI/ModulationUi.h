@@ -63,6 +63,7 @@ private:
     int dragPoint = -1, dragCurve = -1;
     float dragStartCurve = 0.0f, dragStartY = 0.0f;
     float playhead = 0.0f;
+    bool playheadVisible = false;
     bool committing = false;
 };
 
@@ -85,7 +86,9 @@ private:
     juce::TextButton gridXButton, gridYButton;
     std::unique_ptr<LfoEditor> editor;
     std::unique_ptr<ModuleWindow> settings;
+    std::unique_ptr<SourceChip> dragChip;    // "drag LFO n onto a knob", for the selected LFO
     juce::OwnedArray<SourceChip> chips;
+    juce::Rectangle<int> chipCaption;
     int selected = 0;
 };
 

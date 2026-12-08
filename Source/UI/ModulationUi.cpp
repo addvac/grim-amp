@@ -12,7 +12,7 @@ SourceChip::SourceChip (const juce::String& sourceId, const juce::String& label,
     : source (sourceId), text (label), accent (colour)
 {
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
-    setTooltip ("Drag onto a knob to modulate it");
+    setTooltip ("Modulation source " + label + ": drag it onto a knob (click does nothing)");
 }
 
 void SourceChip::paint (juce::Graphics& g)
@@ -155,6 +155,8 @@ void LfoEditor::paint (juce::Graphics& g)
     }
 
     // Playhead
+    if (! playheadVisible)
+        return;
     const auto px = r.getX() + playhead * r.getWidth();
     g.setColour (Skin::text.withAlpha (0.6f));
     g.drawVerticalLine ((int) px, r.getY(), r.getBottom());
@@ -250,6 +252,23 @@ void LfoEditor::mouseDoubleClick (const juce::MouseEvent& e)
 
 void LfoEditor::timerCallback()
 {
+    // Only show the playhead while this LFO modulates something and a note is sounding.
+    auto used = false;
+    const auto moduleId = module[ids::id].toString();
+    for (const auto& route : ctx.state.getRoot().getChildWithName (ids::MOD_ROUTES))
+        if ((! route.hasProperty (ids::enabled) || (bool) route[ids::enabled])
+            && ModAddress::moduleIdFromSource (route[ids::source].toString()) == moduleId)
+            used = true;
+
+    const auto visible = used && ctx.activeVoices != nullptr && ctx.activeVoices() > 0;
+    if (visible != playheadVisible)
+    {
+        playheadVisible = visible;
+        repaint();
+    }
+    if (! visible)
+        return;
+
     float phase = 0.0f;
     ctx.compiler.visitModule (module[ids::id].toString(), [&phase] (Module& m)
     {
@@ -342,6 +361,9 @@ void ModulationPanel::selectLfo (int index)
     auto lfo = modulators.getChild (selected);
     editor = std::make_unique<LfoEditor> (ctx, lfo);
     settings = std::make_unique<ModuleWindow> (ctx, lfo);
+    dragChip = std::make_unique<SourceChip> (ModAddress::forModule (lfo[ids::id].toString()),
+                                             ">> DRAG " + lfo[ids::name].toString() + " ONTO A KNOB", Skin::green);
+    addAndMakeVisible (*dragChip);
     addAndMakeVisible (*editor);
     addAndMakeVisible (*settings);
 
@@ -358,6 +380,8 @@ void ModulationPanel::paint (juce::Graphics& g)
     Skin::fillBrushedSteel (g, r, true);
     Skin::drawBevel (g, r, true);
     Skin::drawTitleBar (g, r.removeFromTop (16.0f).reduced (1.0f), "MODULATION", true);
+    PixelFont::drawFitted (g, "MOD SOURCES: DRAG ONE ONTO ANY KNOB TO MODULATE IT (DEPTH IN THE MATRIX)",
+                           chipCaption.toFloat().reduced (2.0f, 2.0f), juce::Justification::centredLeft, Skin::amber, false);
 }
 
 void ModulationPanel::resized()
@@ -371,8 +395,11 @@ void ModulationPanel::resized()
     addLfoButton.setBounds (tabRow.removeFromLeft (44).reduced (1, 0));
     gridYButton.setBounds (tabRow.removeFromRight (78).reduced (1, 0));
     gridXButton.setBounds (tabRow.removeFromRight (78).reduced (1, 0));
+    if (dragChip != nullptr)
+        dragChip->setBounds (tabRow.reduced (6, 0).withSizeKeepingCentre (juce::jmin (240, tabRow.getWidth() - 12), 20));
 
     auto chipArea = r.removeFromBottom (44);
+    chipCaption = r.removeFromBottom (12);
     const auto chipWidth = juce::jmax (40, chipArea.getWidth() / juce::jmax (1, (chips.size() + 1) / 2));
     for (int i = 0; i < chips.size(); ++i)
         chips[i]->setBounds (chipArea.getX() + (i % ((chips.size() + 1) / 2)) * chipWidth,

@@ -153,6 +153,15 @@ void ParamKnob::resized()
 
 void ParamKnob::paint (juce::Graphics& g)
 {
+    // While a modulation source is dragged, every knob that can take it gets a cyan frame.
+    if (! dragHover && spec.modulatable)
+        if (auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this))
+            if (container->isDragAndDropActive() && container->getCurrentDragDescription().toString().startsWith ("modsrc:"))
+            {
+                g.setColour (Skin::cyan.withAlpha (0.55f));
+                g.drawRect (getLocalBounds(), 1);
+            }
+
     if (dragHover)
     {
         g.setColour (Skin::cyan.withAlpha (0.2f));

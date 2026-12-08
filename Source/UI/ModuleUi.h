@@ -19,6 +19,7 @@ struct UiContext
 {
     StateController& state;
     GraphCompiler& compiler;
+    std::function<int()> activeVoices;   // notes sounding right now (for playheads)
 };
 
 // =============================================================================

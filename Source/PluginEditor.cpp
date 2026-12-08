@@ -15,7 +15,7 @@ namespace
 
 GrimAmpEditor::GrimAmpEditor (GrimAmpProcessor& p)
     : AudioProcessorEditor (p), processor (p),
-      ctx { p.getStateController(), p.getCompiler() },
+      ctx { p.getStateController(), p.getCompiler(), [&p] { return p.getNumActiveVoices(); } },
       feed (p.getAnalysis())
 {
     setLookAndFeel (&lookAndFeel);
