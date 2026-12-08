@@ -24,7 +24,8 @@ jobs:
           key: juce-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -B build -G "Visual Studio 17 2022" -A x64 -DGRIMAMP_BUILD_TESTS=OFF
+        # No -G: CMake picks the newest Visual Studio on the runner (windows-latest now ships VS 2026).
+        run: cmake -B build -A x64 -DGRIMAMP_BUILD_TESTS=OFF
 
       - name: Build VST3
         run: cmake --build build --config Release --target GrimAmp_VST3 --parallel
